@@ -1,0 +1,26 @@
+groups:
+  - name: taskflow
+    rules:
+      - alert: TaskflowDown
+        expr: up{job="taskflow"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "TaskFlow ne répond plus"
+
+      - alert: TaskflowHighErrorRate
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[5m]))
+            / sum(rate(http_requests_total[5m])) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Plus de 5 % de réponses 5xx sur 5 minutes"
+
+      - alert: TaskflowSlowRequests
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 0.5
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Latence p95 supérieure à 500 ms"

@@ -1,0 +1,36 @@
+# syntax=docker/dockerfile:1
+
+# ---------- Étape 1 : dépendances de production ----------
+FROM node:20-alpine AS deps
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
+
+# ---------- Étape 2 : image finale minimale ----------
+FROM node:20-alpine AS runtime
+ARG GIT_COMMIT=local
+ARG BUILD_DATE
+LABEL org.opencontainers.image.title="taskflow" \
+      org.opencontainers.image.description="Application web de démonstration CI/CD" \
+      org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
+
+ENV NODE_ENV=production \
+    PORT=3000 \
+    GIT_COMMIT=${GIT_COMMIT} \
+    BUILD_DATE=${BUILD_DATE}
+
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY package.json ./
+COPY src ./src
+COPY public ./public
+
+# Exécution en utilisateur non-root (l'image node fournit l'utilisateur "node")
+USER node
+EXPOSE 3000
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3000/health || exit 1
+
+CMD ["node", "src/server.js"]

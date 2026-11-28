@@ -1,0 +1,17 @@
+node_modules
+coverage
+reports
+.git
+.github
+k8s
+monitoring
+tests
+*.md
+Dockerfile
+docker-compose.yml
+.env*
+.npm
+jenkins
+alternatives
+Jenkinsfile
+sonar-project.properties

@@ -1,0 +1,38 @@
+# Jenkins (+ SonarQube en option) sur la VM.
+#   docker network create devops            # une seule fois
+#   DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build
+#   docker compose --profile sonar up -d    # pour ajouter SonarQube
+services:
+  jenkins:
+    build: .
+    image: taskflow-jenkins:local
+    container_name: jenkins
+    ports:
+      - "8080:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:-999}" # accès au socket Docker de la VM
+    restart: unless-stopped
+    networks: [devops]
+
+  sonarqube:
+    image: sonarqube:10.7.0-community
+    container_name: sonarqube
+    profiles: [sonar]
+    ports:
+      - "9000:9000"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+    restart: unless-stopped
+    networks: [devops]
+
+volumes:
+  jenkins_home:
+  sonarqube_data:
+
+networks:
+  devops:
+    external: true

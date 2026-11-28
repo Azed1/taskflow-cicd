@@ -1,0 +1,65 @@
+# Supervision (Prometheus, Grafana) + journalisation centralisée (Loki, Promtail)
+# + une instance locale de l'application.
+#   docker network create devops      # une seule fois (partagé avec Jenkins)
+#   docker compose up -d --build
+# Prometheus et Promtail découvrent aussi les conteneurs taskflow-staging et
+# taskflow-production déployés par Jenkins.
+services:
+  app:
+    build:
+      context: .
+      args:
+        GIT_COMMIT: ${GIT_COMMIT:-local}
+    image: taskflow:dev
+    container_name: taskflow-local
+    ports:
+      - "3000:3000"
+    environment:
+      LOG_LEVEL: info
+    restart: unless-stopped
+    labels:
+      logging: "promtail"
+      prometheus.scrape: "true"
+      env: "local"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    user: root # lecture du socket Docker pour la découverte des conteneurs
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    ports:
+      - "9090:9090"
+
+  loki:
+    image: grafana/loki:3.3.2
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+
+  promtail:
+    image: grafana/promtail:3.3.2
+    command: -config.file=/etc/promtail/config.yml
+    volumes:
+      - ./monitoring/promtail.yml:/etc/promtail/config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [loki]
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    depends_on: [prometheus, loki]
+
+networks:
+  default:
+    name: devops
+    external: true
