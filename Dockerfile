@@ -20,6 +20,13 @@ ENV NODE_ENV=production \
     GIT_COMMIT=${GIT_COMMIT} \
     BUILD_DATE=${BUILD_DATE}
 
+# Durcissement : correctifs de sécurité Alpine, et suppression de npm/yarn/corepack,
+# inutiles à l'exécution (et source de failles signalées par Trivy).
+RUN apk upgrade --no-cache \
+ && rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./

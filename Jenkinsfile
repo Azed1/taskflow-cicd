@@ -109,6 +109,7 @@ pipeline {
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v trivy-cache:/root/.cache/ \
             aquasec/trivy:0.57.1 image \
+              --db-repository ghcr.io/aquasecurity/trivy-db:2,mirror.gcr.io/aquasec/trivy-db:2 \
               --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
               $IMAGE:$TAG
         '''
