@@ -81,6 +81,14 @@ docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
 4. *Lancer un build*. Au premier lancement, Jenkins découvre les paramètres ; les suivants proposent
    *Build with Parameters*.
 
+**Jenkins déjà installé sur la VM (celui du cours) ?** Il suffit que :
+- les plugins *Pipeline*, *Git*, *JUnit* et *Timestamper* soient installés (plugins suggérés par défaut) ;
+- l'utilisateur `jenkins` puisse lancer Docker :
+  `sudo usermod -aG docker jenkins && sudo systemctl restart jenkins`.
+
+Ni Node.js ni le plugin *Docker Pipeline* ne sont nécessaires : les étapes Node.js tournent dans un
+conteneur lancé par `jenkins/run-in-docker.sh`.
+
 Paramètres du pipeline :
 
 | Paramètre | Défaut | Rôle |

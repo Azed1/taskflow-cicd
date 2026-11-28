@@ -1,6 +1,8 @@
 // Pipeline CI/CD de TaskFlow pour Jenkins.
-// Prérequis sur la machine Jenkins : Docker (voir jenkins/README.md).
-// Les étapes Node.js tournent dans un conteneur node:20-alpine : rien d'autre à installer.
+// Prérequis sur la machine Jenkins : Docker, accessible à l'utilisateur jenkins.
+// Plugins utilisés : Pipeline, Git, JUnit, Timestamper (+ SonarQube Scanner si RUN_SONAR).
+// Les étapes Node.js tournent dans un conteneur node:20-alpine (jenkins/run-in-docker.sh) :
+// ni Node.js ni le plugin Docker Pipeline ne sont nécessaires.
 
 pipeline {
   agent any
@@ -23,8 +25,6 @@ pipeline {
     IMAGE = 'taskflow'
     STAGING_PORT = '8081'
     PROD_PORT = '8082'
-    // cache npm dans l'espace de travail (l'utilisateur du conteneur n'a pas de HOME)
-    npm_config_cache = "${WORKSPACE}/.npm"
   }
 
   stages {
@@ -46,53 +46,35 @@ pipeline {
     // ------------------------------------------------------------------
     // 2. Tests automatisés + analyse de qualité (dans un conteneur Node)
     // ------------------------------------------------------------------
-    stage('Installation') {
-      agent { docker { image 'node:20-alpine'; reuseNode true } }
+    stage('Lint & tests') {
       steps {
-        sh 'npm ci --no-audit --no-fund'
-      }
-    }
-
-    stage('Lint') {
-      agent { docker { image 'node:20-alpine'; reuseNode true } }
-      steps {
-        sh 'npm run lint'
-      }
-    }
-
-    stage('Tests') {
-      agent { docker { image 'node:20-alpine'; reuseNode true } }
-      steps {
-        sh 'npm run test:ci'
+        sh '''
+          sh jenkins/run-in-docker.sh node:20-alpine \
+            "npm ci --no-audit --no-fund && npm run lint && npm run test:ci"
+        '''
       }
       post {
         always {
           junit allowEmptyResults: true, testResults: 'reports/junit.xml'
-          recordCoverage(tools: [[parser: 'COBERTURA', pattern: 'coverage/cobertura-coverage.xml']],
-                         sourceCodeRetention: 'NEVER')
         }
       }
     }
 
     stage('Audit des dépendances') {
-      agent { docker { image 'node:20-alpine'; reuseNode true } }
       steps {
-        sh 'npm audit --omit=dev --audit-level=high'
+        sh 'sh jenkins/run-in-docker.sh node:20-alpine "npm audit --omit=dev --audit-level=high"'
       }
     }
 
     stage('SonarQube') {
       when { expression { params.RUN_SONAR } }
-      agent {
-        docker {
-          image 'sonarsource/sonar-scanner-cli:11.1'
-          args '--entrypoint= --network devops'
-          reuseNode true
-        }
-      }
       steps {
         withSonarQubeEnv('sonarqube') {
-          sh 'sonar-scanner -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_AUTH_TOKEN'
+          sh '''
+            sh jenkins/run-in-docker.sh sonarsource/sonar-scanner-cli:11.1 \
+              "sonar-scanner -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_AUTH_TOKEN" \
+              --entrypoint= --network devops
+          '''
         }
       }
     }
@@ -201,7 +183,8 @@ pipeline {
       echo 'Pipeline en échec : voir l\'étape en rouge et ses journaux.'
     }
     always {
-      archiveArtifacts artifacts: 'reports/**, coverage/cobertura-coverage.xml', allowEmptyArchive: true
+      // rapport de couverture HTML consultable dans les artefacts du build (coverage/lcov-report/index.html)
+      archiveArtifacts artifacts: 'reports/**, coverage/**', allowEmptyArchive: true
       sh 'docker image prune -f >/dev/null || true'
     }
   }
