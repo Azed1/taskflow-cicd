@@ -105,7 +105,9 @@ pipeline {
     stage('Scan de sécurité (Trivy)') {
       steps {
         sh '''
-          docker run --rm \
+          # --network host : utilise le DNS de la VM (le DNS par défaut des conteneurs
+          # ne résout pas ghcr.io / mirror.gcr.io sous VMware)
+          docker run --rm --network host \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v trivy-cache:/root/.cache/ \
             aquasec/trivy:0.57.1 image \
