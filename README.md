@@ -2,161 +2,142 @@
 
 Projet DevOps — BUT DAIA 2026/2027.
 
-TaskFlow est une application web de gestion de tâches (API REST Node.js/Express + interface web).
-Elle sert de support à une chaîne d'**intégration et de déploiement continus** pilotée par **Jenkins**,
-qui automatise tout le cycle de vie : du `git push` jusqu'à la mise en production supervisée.
+TaskFlow est une application de **gestion de projets d'équipe** : comptes utilisateurs, projets partagés entre
+membres, tâches assignées avec statut, priorité et échéance. Elle tourne en **3 conteneurs**
+(interface nginx, API Node.js, base PostgreSQL) et sert de support à une chaîne d'**intégration et de
+déploiement continus** pilotée par **Jenkins**, du `git push` jusqu'à la production supervisée, avec
+**alertes par e-mail**.
 
-## Vue d'ensemble du pipeline
+## Architecture
+
+```
+                      ┌──────────────── un environnement (staging :8081 / production :8082) ───────────────┐
+ navigateur ──HTTP──► │  web (nginx)  ──/api──►  api (Node.js/Express)  ──SQL──►  db (PostgreSQL + volume) │
+                      │   réseau "front"            │        réseau "back" (interne, sans Internet)        │
+                      └─────────────────────────────┼────────────────────────────────────────────────────────┘
+                                                    └── réseau "devops" ──► Prometheus / Promtail (supervision)
+```
+
+- **web** : seul conteneur exposé ; sert l'interface et relaie `/api` vers l'API ; en-têtes de sécurité (CSP…).
+- **api** : authentification (JWT, mots de passe bcrypt), projets, membres, tâches ; migrations SQL au démarrage.
+- **db** : PostgreSQL, données conservées dans un volume Docker d'un déploiement à l'autre ; joignable uniquement par l'API.
+
+## Pipeline Jenkins
 
 ```
  git push ──► Jenkins
-              1. Checkout          récupération du code (Git)
-              2. Lint + tests      ESLint, 36 tests Jest, couverture ≥ 80 % (bloquant)
-              3. Qualité           npm audit, SonarQube + quality gate (option)
-              4. Build Docker      image taguée par commit
-              5. Scan Trivy        échec si faille critique/haute corrigeable
-              6. Staging           conteneur taskflow-staging (port 8081) + contrôle de santé
-              7. Validation        bouton « Déployer » (humain)
-              8. Production        conteneur taskflow-production (port 8082), retour arrière auto
-                         │
-      Supervision : Prometheus + Grafana + Loki découvrent les conteneurs déployés
+   1. Checkout            récupération du code (Git)
+   2. Lint + tests        ESLint, 55 tests Jest sur une vraie base PostgreSQL jetable, couverture ≥ 80 %
+   3. Audit               npm audit (dépendances vulnérables)
+   4. SonarQube           qualité + sécurité, quality gate ; risque HIGH ⇒ arrêt + e-mail d'alerte
+   5. Build Docker        images taskflow-api et taskflow-web, taguées par commit
+   6. Trivy               faille HIGH/CRITICAL dans une image ⇒ arrêt + e-mail d'alerte
+   7. Staging             3 conteneurs (port 8081), contrôle de santé de bout en bout
+   8. Validation          bouton « Déployer » (humain)
+   9. Production          3 conteneurs (port 8082), retour arrière automatique ⇒ e-mail « Production OK » ou « ÉCHEC »
 ```
 
-| Exigence du sujet | Mise en œuvre | Fichiers |
+| Exigence | Mise en œuvre | Fichiers |
 |---|---|---|
-| Gestion du code source | Git + GitHub, branches `main` / `develop`, Pull Requests | `.gitignore` |
-| Tests automatisés | 36 tests Jest + Supertest, seuil de couverture bloquant, rapport JUnit dans Jenkins | `tests/`, `package.json` |
-| Analyse de qualité | ESLint, `npm audit`, SonarQube avec quality gate | `eslint.config.js`, `sonar-project.properties` |
-| Construction et packaging | `npm ci`, image versionnée par commit | `Jenkinsfile` |
-| Création d'images Docker | Build multi-étapes, `node:20-alpine`, utilisateur non-root, `HEALTHCHECK`, scan Trivy | `Dockerfile` |
-| Déploiement sur un serveur ou un cluster | Serveur : conteneurs staging/production sur la VM, rollback automatique. Cluster (option) : Kubernetes | `jenkins/deploy.sh`, `k8s/` |
-| Supervision et journalisation | Métriques Prometheus, alertes, tableau de bord Grafana, logs JSON centralisés dans Loki | `src/metrics.js`, `monitoring/` |
+| Gestion du code source | Git + GitHub, branches `main` / `develop` | `.gitignore` |
+| Application avec base de données | API REST + PostgreSQL, comptes, projets, membres, tâches | `api/`, `web/` |
+| Tests automatisés | 55 tests (unitaires + intégration sur PostgreSQL), couverture bloquante, rapport JUnit | `api/tests/`, `jenkins/test-with-db.sh` |
+| Analyse de qualité et de sécurité | ESLint, `npm audit`, SonarQube (quality gate + risques HIGH), Trivy | `sonar-project.properties`, `jenkins/sonar-security.js` |
+| Construction et images Docker | 2 images multi-étapes non-root, `HEALTHCHECK` | `api/Dockerfile`, `web/Dockerfile` |
+| Déploiement multi-conteneurs | 3 conteneurs par environnement, réseaux séparés, secrets générés, rollback | `deploy/docker-compose.yml`, `jenkins/deploy.sh` |
+| Notifications | E-mails : production OK / échec, alertes sécurité, pipeline en échec | `jenkins/notify.sh`, `Jenkinsfile` |
+| Supervision et journalisation | Prometheus, alertes, Grafana, logs JSON dans Loki | `monitoring/` |
 
-## L'application
+## L'API
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| GET | `/api/tasks?done=true\|false` | Liste des tâches (filtre optionnel) |
-| GET | `/api/tasks/:id` | Détail d'une tâche |
-| POST | `/api/tasks` | Création `{ "title": "...", "priority": "low\|medium\|high" }` |
-| PATCH | `/api/tasks/:id` | Mise à jour partielle (`title`, `priority`, `done`) |
-| DELETE | `/api/tasks/:id` | Suppression |
-| GET | `/api/stats` | Total / terminées / en cours |
-| GET | `/health`, `/ready` | Sondes de santé |
-| GET | `/version` | Version et commit Git déployés (traçabilité) |
-| GET | `/metrics` | Métriques au format Prometheus |
+| POST | `/api/auth/register`, `/api/auth/login` | Inscription, connexion (renvoie un jeton JWT) |
+| GET | `/api/auth/me` | Compte connecté |
+| GET / POST | `/api/projects` | Mes projets / créer un projet |
+| GET / PATCH / DELETE | `/api/projects/:id` | Détail (avec membres), modifier, supprimer (propriétaire) |
+| POST / DELETE | `/api/projects/:id/members[/:userId]` | Ajouter un membre par e-mail / le retirer (propriétaire) |
+| GET / POST | `/api/projects/:id/tasks?status=&assigneeId=` | Tâches du projet / créer une tâche |
+| GET | `/api/projects/:id/stats` | Total, à faire, en cours, terminées, en retard |
+| GET / PATCH / DELETE | `/api/tasks/:id` | Lire, modifier (statut, priorité, échéance, assignation), supprimer |
+| GET | `/health`, `/ready`, `/version` | Sondes (`/ready` vérifie la base) et version déployée |
+| GET | `/metrics` | Métriques Prometheus (non exposé par nginx) |
 
-Le stockage est en mémoire : le sujet porte sur le pipeline, pas sur la persistance.
+Sécurité : mots de passe hachés (bcrypt), jetons JWT signés, limitation des tentatives de connexion,
+requêtes SQL paramétrées, accès réservé aux membres d'un projet, en-têtes HTTP de sécurité, interface sans `innerHTML`.
 
 ## Démarrage
 
-Prérequis sur la VM (ou le poste) : Docker et Docker Compose. Node.js ≥ 20 seulement pour lancer les tests à la main.
-
-### 1. Application seule
+### Sur le poste (tests)
 
 ```bash
 npm install
+npm run db:test      # base PostgreSQL de test (conteneur, port 5434)
 npm test
-npm start            # http://localhost:3000
 ```
 
-### 2. Réseau commun (une seule fois)
+### Sur la VM
 
 ```bash
-docker network create devops
-```
-
-### 3. Jenkins
-
-```bash
-cd jenkins
-DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build   # VM Linux
-# sur Mac (Docker Desktop) : DOCKER_GID=0 docker compose up -d --build
-docker exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
-```
-
-1. Ouvrir http://localhost:8080, coller le mot de passe.
-2. Les plugins sont déjà installés : « Sélectionner les plugins », tout décocher, créer le compte admin.
-3. *Nouvel item → Pipeline* → *Pipeline script from SCM* → Git → URL du dépôt, branche `*/main`, script `Jenkinsfile`.
-4. *Lancer un build*. Au premier lancement, Jenkins découvre les paramètres ; les suivants proposent
-   *Build with Parameters*.
-
-**Jenkins déjà installé sur la VM (celui du cours) ?** Il suffit que :
-- les plugins *Pipeline*, *Git*, *JUnit* et *Timestamper* soient installés (plugins suggérés par défaut) ;
-- l'utilisateur `jenkins` puisse lancer Docker :
-  `sudo usermod -aG docker jenkins && sudo systemctl restart jenkins`.
-
-Ni Node.js ni le plugin *Docker Pipeline* ne sont nécessaires : les étapes Node.js tournent dans un
-conteneur lancé par `jenkins/run-in-docker.sh`.
-
-Paramètres du pipeline :
-
-| Paramètre | Défaut | Rôle |
-|---|---|---|
-| `RUN_SONAR` | non | Analyse SonarQube + quality gate |
-| `PUSH_IMAGE` | non | Publication sur Docker Hub (identifiants Jenkins `dockerhub`) |
-| `DEPLOY_PROD` | oui | Validation manuelle puis déploiement en production |
-| `DEPLOY_K8S` | non | Déploiement sur un cluster Kubernetes (kubectl configuré) |
-
-### 4. Supervision
-
-Depuis la racine du projet :
-
-```bash
-docker compose up -d --build
+docker network create devops                     # une seule fois
+cd jenkins && DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build   # Jenkins + Mailpit
+cd .. && docker compose up -d --build --remove-orphans                                       # supervision + instance locale
 ```
 
 | Service | URL |
 |---|---|
-| Application (instance locale) | http://localhost:3000 |
-| Staging / production (Jenkins) | http://localhost:8081 / http://localhost:8082 |
-| Prometheus | http://localhost:9090 (*Status → Targets*, onglet *Alerts*) |
-| Grafana | http://localhost:3001 (admin / admin) → dossier *TaskFlow* |
+| Jenkins | http://localhost:8080 |
+| Staging / production | http://localhost:8081 / http://localhost:8082 |
+| Instance locale | http://localhost:3000 |
+| Boîte mail de test (Mailpit) | http://localhost:8025 |
+| Prometheus / Grafana (admin / admin) | http://localhost:9090 / http://localhost:3001 |
 
-Prometheus et Promtail découvrent automatiquement tout conteneur TaskFlow, y compris ceux déployés par Jenkins.
+### Configuration Jenkins
 
-### 5. SonarQube (optionnel)
+Job *Pipeline* → *Pipeline script from SCM* → Git → URL du dépôt, branche `*/main`, script `Jenkinsfile`.
 
-```bash
-cd jenkins && docker compose --profile sonar up -d
-```
+Identifiants (*Administrer Jenkins → Credentials → System → Global → Add credentials*) :
 
-1. http://localhost:9000 (admin / admin), créer un jeton.
-2. Jenkins → *Administrer → System* → *SonarQube servers* : nom `sonarqube`, URL `http://sonarqube:9000`, jeton
-   ajouté comme identifiant de type *Secret text*.
-3. SonarQube → *Administration → Webhooks* : `http://jenkins:8080/sonarqube-webhook/` (pour le quality gate).
-4. Lancer le pipeline avec `RUN_SONAR` coché.
+| ID | Type | Contenu | Utilisé si |
+|---|---|---|---|
+| `sonar-token` | Secret text | Jeton SonarQube / SonarQube Cloud | `RUN_SONAR` coché |
+| `smtp-gmail` | Username with password | Adresse Gmail + **mot de passe d'application** Google | `MAIL_MODE = gmail` |
 
-## Démontrer que le pipeline protège la production
+Paramètres du build :
 
-1. Casser un test (par ex. remplacer un `200` par `201` dans `tests/api.test.js`), commit, push, relancer le build.
-2. Le pipeline s'arrête en rouge à l'étape *Tests* ; http://localhost:8081 garde l'ancienne version.
-3. Corriger, pousser : tout repasse au vert et `/version` affiche le nouveau commit.
+| Paramètre | Défaut | Rôle |
+|---|---|---|
+| `RUN_SONAR` | oui | Analyse SonarQube + contrôle des risques HIGH |
+| `SONAR_HOST_URL` | `https://sonarcloud.io` | SonarQube Cloud, ou `http://localhost:9000` pour un serveur local |
+| `SONAR_ORGANIZATION` / `SONAR_PROJECT_KEY` | — / `taskflow` | Organisation (Cloud) et clé du projet |
+| `MAIL_MODE` | `mailpit` | `mailpit` (boîte de test), `gmail` (vrais e-mails) ou `aucun` |
+| `MAIL_TO` | — | Destinataire des notifications |
+| `PUSH_IMAGE` | non | Publication sur Docker Hub (identifiants `dockerhub`) |
+| `DEPLOY_PROD` | oui | Validation manuelle puis déploiement en production |
 
-## Sécurité
+### SonarQube
 
-- Image Alpine minimale, utilisateur non-root ; sur Kubernetes : système de fichiers en lecture seule,
-  capacités Linux supprimées.
-- En-têtes HTTP de sécurité (Helmet), requêtes limitées à 10 ko, validation stricte des entrées.
-- Interface web sans `innerHTML` (protection XSS), aucun script inline (compatible CSP).
-- Double contrôle des dépendances : `npm audit` + Trivy.
+- **SonarQube Cloud** (recommandé, gratuit pour un dépôt public, aucune RAM consommée sur la VM) :
+  se connecter avec GitHub sur https://sonarcloud.io, importer le dépôt, désactiver l'*Automatic Analysis*
+  (*Administration → Analysis Method*), créer un jeton (*My Account → Security*).
+- **Serveur local** : `cd jenkins && docker compose --profile sonar up -d` (≈ 3 Go de RAM en plus),
+  puis `SONAR_HOST_URL = http://localhost:9000`.
 
-## Supervision et journalisation
+## Démonstrations
 
-- **Métriques** : `http_requests_total`, `http_request_duration_seconds`, `taskflow_tasks`, métriques Node.js.
-- **Alertes** (`monitoring/alerts.yml`) : application indisponible, taux d'erreurs 5xx > 5 %, latence p95 > 500 ms.
-- **Logs** : JSON structurés (pino), collectés par Promtail, consultables dans Grafana via Loki.
+- **Le pipeline protège la production** : casser un test, pousser → arrêt à *Lint & tests*, e-mail « Pipeline en échec », production inchangée.
+- **Alerte sécurité** : ajouter dans `api/src/` une ligne `const password = 'admin123';` → SonarQube signale un risque HIGH, e-mail d'alerte, rien n'est déployé.
+- **Retour arrière** : si la nouvelle version ne passe pas le contrôle de santé, l'ancienne est relancée automatiquement et un e-mail « ÉCHEC production » est envoyé.
 
 ## Arborescence
 
 ```
 .
-├── Jenkinsfile                   # pipeline CI/CD
-├── jenkins/                      # image Jenkins, compose Jenkins/SonarQube, script de déploiement
-├── src/  public/  tests/         # application et tests
-├── Dockerfile                    # image de production
-├── docker-compose.yml            # supervision + instance locale
-├── monitoring/                   # Prometheus, alertes, Promtail, Grafana
-├── k8s/                          # manifestes Kubernetes (option)
-└── alternatives/                 # même pipeline pour GitHub Actions (non utilisé)
+├── Jenkinsfile                  # pipeline CI/CD
+├── api/                         # API Node.js : src/, migrations SQL, tests, Dockerfile
+├── web/                         # interface (public/) + nginx.conf + Dockerfile
+├── deploy/docker-compose.yml    # un environnement = 3 conteneurs
+├── jenkins/                     # image Jenkins, Mailpit, scripts (tests, déploiement, e-mails, sécurité)
+├── docker-compose.yml           # supervision + instance locale
+└── monitoring/                  # Prometheus, alertes, Promtail, Grafana
 ```

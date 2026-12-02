@@ -18,7 +18,7 @@
       "id": 2, "type": "stat", "title": "Tâches",
       "gridPos": { "x": 6, "y": 0, "w": 6, "h": 4 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
-      "targets": [{ "expr": "taskflow_tasks", "legendFormat": "{{state}}", "refId": "A" }]
+      "targets": [{ "expr": "sum by (env, status) (taskflow_tasks)", "legendFormat": "{{env}} · {{status}}", "refId": "A" }]
     },
     {
       "id": 3, "type": "stat", "title": "Taux d'erreurs 5xx",

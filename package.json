@@ -1,22 +1,27 @@
 {
   "name": "taskflow",
-  "version": "1.0.0",
-  "description": "Application web de gestion de tâches servant de support au pipeline CI/CD DevOps",
-  "main": "src/server.js",
+  "version": "2.0.0",
+  "description": "Gestion de projets d'équipe (API Node.js + PostgreSQL + interface web) servant de support au pipeline CI/CD",
   "private": true,
+  "main": "api/src/server.js",
   "scripts": {
-    "start": "node src/server.js",
-    "dev": "node --watch src/server.js",
+    "start": "node api/src/server.js",
+    "dev": "node --watch api/src/server.js",
     "lint": "eslint .",
-    "test": "jest --coverage",
-    "test:ci": "jest --coverage --ci --reporters=default --reporters=jest-junit"
+    "db:test": "docker run -d --rm --name taskflow-test-db -p 5434:5432 -e POSTGRES_PASSWORD=test postgres:16-alpine",
+    "test": "jest --coverage --runInBand",
+    "test:ci": "jest --coverage --runInBand --ci --reporters=default --reporters=jest-junit"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "bcryptjs": "^2.4.3",
     "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
     "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
+    "pg": "^8.13.1",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
     "prom-client": "^15.1.3"
@@ -31,6 +36,9 @@
   },
   "jest": {
     "testEnvironment": "node",
+    "roots": ["<rootDir>/api/tests"],
+    "setupFiles": ["<rootDir>/api/tests/setup-env.js"],
+    "collectCoverageFrom": ["api/src/**/*.js", "!api/src/server.js"],
     "coverageReporters": ["text", "lcov", "cobertura"],
     "coverageThreshold": {
       "global": { "branches": 70, "functions": 80, "lines": 80, "statements": 80 }

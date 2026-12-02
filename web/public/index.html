@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TaskFlow</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">TaskFlow <span class="tag">projets d'équipe</span></div>
+    <div id="session" class="session" hidden>
+      <span id="user-name"></span>
+      <button id="logout" type="button" class="ghost">Déconnexion</button>
+    </div>
+  </header>
+
+  <!-- Écran de connexion / inscription -->
+  <main id="auth-view" class="auth" hidden>
+    <section class="card">
+      <h1 id="auth-title">Connexion</h1>
+      <form id="auth-form">
+        <label id="name-field" hidden>Nom
+          <input id="auth-name" name="name" maxlength="100" autocomplete="name">
+        </label>
+        <label>E-mail
+          <input id="auth-email" name="email" type="email" required autocomplete="email">
+        </label>
+        <label>Mot de passe
+          <input id="auth-password" name="password" type="password" required minlength="8" autocomplete="current-password">
+        </label>
+        <button type="submit" id="auth-submit">Se connecter</button>
+      </form>
+      <p class="error" id="auth-error" role="alert"></p>
+      <p class="muted"><a href="#" id="auth-switch">Pas encore de compte ? Créer un compte</a></p>
+    </section>
+  </main>
+
+  <!-- Application -->
+  <div id="app-view" class="layout" hidden>
+    <aside class="sidebar">
+      <h2>Mes projets</h2>
+      <ul id="projects" class="projects"></ul>
+      <form id="project-form" class="stack">
+        <input id="project-name" placeholder="Nouveau projet…" maxlength="100" required>
+        <button type="submit">Créer</button>
+      </form>
+    </aside>
+
+    <main class="content">
+      <p id="empty" class="muted">Sélectionnez ou créez un projet pour commencer.</p>
+
+      <section id="project" hidden>
+        <div class="project-head">
+          <div>
+            <h1 id="project-title"></h1>
+            <p id="project-stats" class="muted"></p>
+          </div>
+          <button id="delete-project" type="button" class="danger" hidden>Supprimer le projet</button>
+        </div>
+
+        <form id="task-form" class="row">
+          <input id="task-title" placeholder="Nouvelle tâche…" maxlength="200" required>
+          <select id="task-priority" aria-label="Priorité">
+            <option value="low">Basse</option>
+            <option value="medium" selected>Moyenne</option>
+            <option value="high">Haute</option>
+          </select>
+          <input id="task-due" type="date" aria-label="Échéance">
+          <select id="task-assignee" aria-label="Personne assignée"></select>
+          <button type="submit">Ajouter</button>
+        </form>
+        <p class="error" id="error" role="alert"></p>
+
+        <div class="board">
+          <div class="column"><h3>À faire</h3><ul id="col-todo"></ul></div>
+          <div class="column"><h3>En cours</h3><ul id="col-in_progress"></ul></div>
+          <div class="column"><h3>Terminé</h3><ul id="col-done"></ul></div>
+        </div>
+
+        <section class="members">
+          <h3>Membres</h3>
+          <ul id="members"></ul>
+          <form id="member-form" class="row" hidden>
+            <input id="member-email" type="email" placeholder="E-mail d'un compte existant" required>
+            <button type="submit">Ajouter</button>
+          </form>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <footer id="version" class="muted"></footer>
+  <script src="app.js"></script>
+</body>
+</html>

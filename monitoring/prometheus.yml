@@ -7,7 +7,7 @@ rule_files:
 
 scrape_configs:
   # Découverte automatique : tout conteneur portant le label prometheus.scrape=true
-  # (app locale, taskflow-staging et taskflow-production déployés par Jenkins).
+  # (conteneurs "api" de l'instance locale, du staging et de la production déployés par Jenkins).
   - job_name: taskflow
     metrics_path: /metrics
     docker_sd_configs:

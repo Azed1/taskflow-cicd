@@ -1,4 +1,6 @@
 # syntax=docker/dockerfile:1
+# Conteneur "api" : Node.js + Express, se connecte au conteneur "db" (PostgreSQL).
+# Construit depuis la racine du dépôt : docker build -f api/Dockerfile .
 
 # ---------- Étape 1 : dépendances de production ----------
 FROM node:20-alpine AS deps
@@ -10,8 +12,8 @@ RUN npm ci --omit=dev --no-audit --no-fund
 FROM node:20-alpine AS runtime
 ARG GIT_COMMIT=local
 ARG BUILD_DATE
-LABEL org.opencontainers.image.title="taskflow" \
-      org.opencontainers.image.description="Application web de démonstration CI/CD" \
+LABEL org.opencontainers.image.title="taskflow-api" \
+      org.opencontainers.image.description="API de TaskFlow (gestion de projets d'équipe)" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       org.opencontainers.image.created="${BUILD_DATE}"
 
@@ -30,14 +32,14 @@ RUN apk upgrade --no-cache \
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY package.json ./
-COPY src ./src
-COPY public ./public
+COPY api/src ./api/src
+COPY api/migrations ./api/migrations
 
 # Exécution en utilisateur non-root (l'image node fournit l'utilisateur "node")
 USER node
 EXPOSE 3000
 
-HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
-  CMD wget -qO- http://127.0.0.1:3000/health || exit 1
+HEALTHCHECK --interval=10s --timeout=3s --start-period=10s --retries=3 \
+  CMD wget -qO- http://127.0.0.1:3000/ready || exit 1
 
-CMD ["node", "src/server.js"]
+CMD ["node", "api/src/server.js"]

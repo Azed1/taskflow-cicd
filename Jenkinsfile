@@ -1,8 +1,12 @@
 // Pipeline CI/CD de TaskFlow pour Jenkins.
-// Prérequis sur la machine Jenkins : Docker, accessible à l'utilisateur jenkins.
-// Plugins utilisés : Pipeline, Git, JUnit, Timestamper (+ SonarQube Scanner si RUN_SONAR).
-// Les étapes Node.js tournent dans un conteneur node:20-alpine (jenkins/run-in-docker.sh) :
-// ni Node.js ni le plugin Docker Pipeline ne sont nécessaires.
+//
+// Prérequis sur la machine Jenkins : Docker (avec Docker Compose), accessible à l'utilisateur jenkins.
+// Plugins utilisés : Pipeline, Git, JUnit, Timestamper, Credentials Binding.
+// Identifiants Jenkins (Administrer Jenkins > Credentials) :
+//   - sonar-token  (Secret text)          : jeton SonarQube / SonarQube Cloud   [si RUN_SONAR]
+//   - smtp-gmail   (Username with password): adresse Gmail + mot de passe d'application [si MAIL_MODE=gmail]
+//
+// Architecture déployée (par environnement) : web (nginx) -> api (Node.js) -> db (PostgreSQL)
 
 pipeline {
   agent any
@@ -11,20 +15,31 @@ pipeline {
     timestamps()
     disableConcurrentBuilds()
     buildDiscarder(logRotator(numToKeepStr: '20'))
-    timeout(time: 45, unit: 'MINUTES')
+    timeout(time: 60, unit: 'MINUTES')
   }
 
   parameters {
-    booleanParam(name: 'RUN_SONAR', defaultValue: false, description: 'Analyse SonarQube + quality gate (serveur SonarQube requis)')
-    booleanParam(name: 'PUSH_IMAGE', defaultValue: false, description: 'Publier l\'image sur Docker Hub (identifiants "dockerhub" requis)')
+    booleanParam(name: 'RUN_SONAR', defaultValue: true, description: 'Analyse SonarQube : qualité + sécurité (alerte e-mail si risque HIGH)')
+    string(name: 'SONAR_HOST_URL', defaultValue: 'https://sonarcloud.io', description: 'Adresse de SonarQube (Cloud : https://sonarcloud.io, serveur local : http://localhost:9000)')
+    string(name: 'SONAR_ORGANIZATION', defaultValue: '', description: 'Organisation SonarQube Cloud (laisser vide pour un serveur SonarQube)')
+    string(name: 'SONAR_PROJECT_KEY', defaultValue: 'taskflow', description: 'Clé du projet dans SonarQube')
+    choice(name: 'MAIL_MODE', choices: ['mailpit', 'gmail', 'aucun'], description: 'Notifications : mailpit = boîte de test (http://localhost:8025), gmail = vrais e-mails')
+    string(name: 'MAIL_TO', defaultValue: '', description: 'Destinataire des notifications (vide = adresse par défaut du mode choisi)')
+    booleanParam(name: 'PUSH_IMAGE', defaultValue: false, description: 'Publier les images sur Docker Hub (identifiants "dockerhub" requis)')
     booleanParam(name: 'DEPLOY_PROD', defaultValue: true, description: 'Proposer le déploiement en production après le staging')
-    booleanParam(name: 'DEPLOY_K8S', defaultValue: false, description: 'Déployer aussi sur Kubernetes (kubectl configuré requis)')
   }
 
   environment {
-    IMAGE = 'taskflow'
+    API_REPO = 'taskflow-api'
+    WEB_REPO = 'taskflow-web'
     STAGING_PORT = '8081'
     PROD_PORT = '8082'
+    // Valeurs par défaut si un paramètre n'existe pas encore (premier build après une modification)
+    SONAR_HOST_URL = "${params.SONAR_HOST_URL ?: 'https://sonarcloud.io'}"
+    SONAR_ORGANIZATION = "${params.SONAR_ORGANIZATION ?: ''}"
+    SONAR_PROJECT_KEY = "${params.SONAR_PROJECT_KEY ?: 'taskflow'}"
+    MAIL_MODE = "${params.MAIL_MODE ?: 'mailpit'}"
+    MAIL_TO = "${params.MAIL_TO ?: ''}"
   }
 
   stages {
@@ -40,18 +55,16 @@ pipeline {
           env.BUILD_DATE = sh(script: 'date -u +%Y-%m-%dT%H:%M:%SZ', returnStdout: true).trim()
           currentBuild.description = "commit ${env.TAG}"
         }
+        sh 'mkdir -p reports'
       }
     }
 
     // ------------------------------------------------------------------
-    // 2. Tests automatisés + analyse de qualité (dans un conteneur Node)
+    // 2. Tests automatisés sur une vraie base PostgreSQL jetable
     // ------------------------------------------------------------------
     stage('Lint & tests') {
       steps {
-        sh '''
-          sh jenkins/run-in-docker.sh node:20-alpine \
-            "npm ci --no-audit --no-fund && npm run lint && npm run test:ci"
-        '''
+        sh 'sh jenkins/test-with-db.sh "npm ci --no-audit --no-fund && npm run lint && npm run test:ci"'
       }
       post {
         always {
@@ -66,69 +79,111 @@ pipeline {
       }
     }
 
-    stage('SonarQube') {
+    // ------------------------------------------------------------------
+    // 3. Analyse de qualité et de sécurité (SonarQube)
+    // ------------------------------------------------------------------
+    stage('SonarQube : qualité et sécurité') {
       when { expression { params.RUN_SONAR } }
       steps {
-        withSonarQubeEnv('sonarqube') {
-          sh '''
-            sh jenkins/run-in-docker.sh sonarsource/sonar-scanner-cli:11.1 \
-              "sonar-scanner -Dsonar.host.url=$SONAR_HOST_URL -Dsonar.token=$SONAR_AUTH_TOKEN" \
-              --entrypoint= --network devops
-          '''
-        }
-      }
-    }
+        withCredentials([string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')]) {
+          script {
+            // Analyse + attente du verdict de la quality gate (pas de webhook nécessaire)
+            def scan = sh(returnStatus: true, script: '''
+              sh jenkins/run-in-docker.sh sonarsource/sonar-scanner-cli:11.1 \
+                "sonar-scanner -Dsonar.projectKey=$SONAR_PROJECT_KEY ${SONAR_ORGANIZATION:+-Dsonar.organization=$SONAR_ORGANIZATION} -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300" \
+                --entrypoint= --user 0:0 --network host -e SONAR_TOKEN -e SONAR_HOST_URL
+            ''')
 
-    stage('Quality gate') {
-      when { expression { params.RUN_SONAR } }
-      steps {
-        timeout(time: 5, unit: 'MINUTES') {
-          waitForQualityGate abortPipeline: true
+            // Recherche des risques de sécurité de gravité haute
+            def security = sh(returnStatus: true, script: '''
+              sh jenkins/run-in-docker.sh node:20-alpine "node jenkins/sonar-security.js" \
+                --network host -e SONAR_TOKEN -e SONAR_HOST_URL -e SONAR_PROJECT_KEY -e SONAR_ORGANIZATION
+            ''')
+
+            if (security == 3) {
+              sendMail("[TaskFlow] ALERTE sécurité : risque HIGH détecté par SonarQube (commit ${env.TAG})",
+                     "SonarQube a détecté au moins un risque de sécurité de gravité haute.\n" +
+                     "Le pipeline est arrêté : rien n'est déployé tant que ce n'est pas corrigé.\n\n" +
+                     readFile('reports/sonar-security.txt'))
+              error('Risque de sécurité HIGH détecté par SonarQube')
+            }
+            if (security != 0) {
+              error('Contrôle de sécurité SonarQube impossible (jeton, adresse ou organisation incorrects ?)')
+            }
+            if (scan != 0) {
+              error('Quality gate SonarQube non respectée (voir le tableau de bord SonarQube)')
+            }
+          }
         }
       }
     }
 
     // ------------------------------------------------------------------
-    // 3. Construction, packaging et image Docker
+    // 4. Construction et packaging : une image par conteneur applicatif
     // ------------------------------------------------------------------
-    stage('Build image Docker') {
+    stage('Build des images Docker') {
       steps {
         sh '''
-          docker build \
+          docker build -f api/Dockerfile \
+            --build-arg GIT_COMMIT=$GIT_COMMIT_FULL --build-arg BUILD_DATE=$BUILD_DATE \
+            -t $API_REPO:$TAG -t $API_REPO:latest .
+          docker build -f web/Dockerfile \
             --build-arg GIT_COMMIT=$GIT_COMMIT_FULL \
-            --build-arg BUILD_DATE=$BUILD_DATE \
-            -t $IMAGE:$TAG -t $IMAGE:latest .
+            -t $WEB_REPO:$TAG -t $WEB_REPO:latest .
         '''
       }
     }
 
-    stage('Scan de sécurité (Trivy)') {
+    stage('Scan de sécurité des images (Trivy)') {
       steps {
-        sh '''
-          # --network host : utilise le DNS de la VM (le DNS par défaut des conteneurs
-          # ne résout pas ghcr.io / mirror.gcr.io sous VMware)
-          docker run --rm --network host \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -v trivy-cache:/root/.cache/ \
-            aquasec/trivy:0.57.1 image \
-              --db-repository ghcr.io/aquasecurity/trivy-db:2,mirror.gcr.io/aquasec/trivy-db:2 \
-              --exit-code 1 --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
-              $IMAGE:$TAG
-        '''
+        script {
+          // Code 3 = faille HIGH/CRITICAL trouvée ; autre code non nul = scan impossible
+          def rc = sh(returnStatus: true, script: '''
+            : > reports/trivy.txt
+            result=0
+            for img in $API_REPO:$TAG $WEB_REPO:$TAG; do
+              echo "### $img" >> reports/trivy.txt
+              # --network host : utilise le DNS de la VM (celui des conteneurs ne résout pas ghcr.io)
+              docker run --rm --network host \
+                -v /var/run/docker.sock:/var/run/docker.sock \
+                -v trivy-cache:/root/.cache/ \
+                aquasec/trivy:0.57.1 image \
+                  --db-repository ghcr.io/aquasecurity/trivy-db:2,mirror.gcr.io/aquasec/trivy-db:2 \
+                  --exit-code 3 --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
+                  "$img" >> reports/trivy.txt 2>&1 || {
+                    code=$?
+                    if [ $code -eq 3 ]; then result=3; elif [ $result -eq 0 ]; then result=1; fi
+                  }
+            done
+            cat reports/trivy.txt
+            exit $result
+          ''')
+          if (rc == 3) {
+            sendMail("[TaskFlow] ALERTE sécurité : faille HIGH/CRITICAL dans une image Docker (commit ${env.TAG})",
+                   "Trivy a trouvé une faille connue de gravité haute ou critique, corrigeable, dans une image.\n" +
+                   "Le pipeline est arrêté : rien n'est déployé.\n\n" + readFile('reports/trivy.txt'))
+            error('Faille HIGH/CRITICAL détectée par Trivy')
+          }
+          if (rc != 0) {
+            error('Scan Trivy impossible (voir le journal)')
+          }
+        }
       }
     }
 
-    stage('Publication de l\'image') {
+    stage('Publication des images') {
       when { expression { params.PUSH_IMAGE } }
       steps {
         withCredentials([usernamePassword(credentialsId: 'dockerhub',
                                           usernameVariable: 'DH_USER', passwordVariable: 'DH_PASS')]) {
           sh '''
             echo "$DH_PASS" | docker login -u "$DH_USER" --password-stdin
-            docker tag $IMAGE:$TAG $DH_USER/$IMAGE:$TAG
-            docker tag $IMAGE:$TAG $DH_USER/$IMAGE:latest
-            docker push $DH_USER/$IMAGE:$TAG
-            docker push $DH_USER/$IMAGE:latest
+            for repo in $API_REPO $WEB_REPO; do
+              docker tag $repo:$TAG $DH_USER/$repo:$TAG
+              docker tag $repo:$TAG $DH_USER/$repo:latest
+              docker push $DH_USER/$repo:$TAG
+              docker push $DH_USER/$repo:latest
+            done
             docker logout
           '''
         }
@@ -136,11 +191,19 @@ pipeline {
     }
 
     // ------------------------------------------------------------------
-    // 4. Déploiement continu
+    // 5. Déploiement continu : 3 conteneurs par environnement
     // ------------------------------------------------------------------
     stage('Déploiement staging') {
       steps {
-        sh 'sh jenkins/deploy.sh staging $STAGING_PORT $IMAGE:$TAG'
+        script {
+          def rc = sh(returnStatus: true, script: 'sh jenkins/deploy.sh staging $STAGING_PORT $API_REPO:$TAG $WEB_REPO:$TAG')
+          if (rc != 0) {
+            sendMail("[TaskFlow] Échec du déploiement en staging (commit ${env.TAG})",
+                   "Le déploiement en staging a échoué ; la production n'a pas été touchée.\n\n" +
+                   readFile('reports/deploy-staging.txt'))
+            error('Déploiement staging en échec')
+          }
+        }
       }
     }
 
@@ -148,7 +211,7 @@ pipeline {
       when { expression { params.DEPLOY_PROD } }
       steps {
         timeout(time: 30, unit: 'MINUTES') {
-          input message: "Déployer le commit ${env.TAG} en production ?", ok: 'Déployer'
+          input message: "Staging OK sur le port ${env.STAGING_PORT}. Déployer le commit ${env.TAG} en production ?", ok: 'Déployer'
         }
       }
     }
@@ -156,39 +219,68 @@ pipeline {
     stage('Déploiement production') {
       when { expression { params.DEPLOY_PROD } }
       steps {
-        sh 'sh jenkins/deploy.sh production $PROD_PORT $IMAGE:$TAG'
-      }
-    }
-
-    stage('Déploiement Kubernetes') {
-      when { expression { params.DEPLOY_K8S } }
-      steps {
-        sh '''
-          kubectl apply -k k8s/
-          kubectl -n taskflow set image deployment/taskflow taskflow=$IMAGE:$TAG
-          if ! kubectl -n taskflow rollout status deployment/taskflow --timeout=180s; then
-            kubectl -n taskflow rollout undo deployment/taskflow
-            exit 1
-          fi
-        '''
+        script {
+          def rc = sh(returnStatus: true, script: 'sh jenkins/deploy.sh production $PROD_PORT $API_REPO:$TAG $WEB_REPO:$TAG')
+          def report = readFile('reports/deploy-production.txt')
+          if (rc == 0) {
+            sendMail("[TaskFlow] ✅ Production OK : commit ${env.TAG} en ligne",
+                   "La nouvelle version est déployée en production (port ${env.PROD_PORT}) et fonctionne :\n" +
+                   "interface, API et base de données répondent.\n\n" + report)
+          } else if (rc == 1) {
+            sendMail("[TaskFlow] ❌ ÉCHEC production : retour automatique à la version précédente",
+                   "Le déploiement du commit ${env.TAG} en production a échoué au contrôle de santé.\n" +
+                   "L'ancienne version a été remise en service automatiquement.\n\n" + report)
+            error('Déploiement production en échec (version précédente rétablie)')
+          } else {
+            sendMail("[TaskFlow] ❌ ÉCHEC production : service indisponible",
+                   "Le déploiement du commit ${env.TAG} en production a échoué et aucune version précédente " +
+                   "n'a pu être rétablie. Intervention nécessaire.\n\n" + report)
+            error('Déploiement production en échec')
+          }
+        }
       }
     }
   }
 
   // --------------------------------------------------------------------
-  // 5. Supervision du pipeline lui-même
+  // 6. Suivi du pipeline lui-même
   // --------------------------------------------------------------------
   post {
     success {
-      echo "Pipeline réussi : taskflow:${env.TAG} déployé."
+      echo "Pipeline réussi : ${env.API_REPO}:${env.TAG} et ${env.WEB_REPO}:${env.TAG} déployés."
     }
     failure {
-      echo 'Pipeline en échec : voir l\'étape en rouge et ses journaux.'
+      script {
+        // Un e-mail plus précis a déjà été envoyé pour les échecs de sécurité et de déploiement
+        if (env.MAIL_SENT != 'true') {
+          sendMail("[TaskFlow] Pipeline en échec (build #${env.BUILD_NUMBER}, commit ${env.TAG ?: '?'})",
+                 "Le pipeline s'est arrêté avant le déploiement : rien n'a été mis en ligne.\n" +
+                 "Ouvrez le journal du build pour voir l'étape en rouge.")
+        }
+      }
     }
     always {
-      // rapport de couverture HTML consultable dans les artefacts du build (coverage/lcov-report/index.html)
+      // Rapports consultables dans les artefacts du build (tests, couverture, sécurité, déploiements)
       archiveArtifacts artifacts: 'reports/**, coverage/**', allowEmptyArchive: true
       sh 'docker image prune -f >/dev/null || true'
     }
   }
+}
+
+// Envoie une notification par e-mail (voir jenkins/notify.sh)
+def sendMail(String subject, String body) {
+  def link = env.BUILD_URL ? "${env.BUILD_URL}console" : env.BUILD_TAG
+  def footer = "\n\n--\nJournal du build : ${link}\nCommit : ${env.GIT_COMMIT_FULL ?: '?'}\n"
+  writeFile file: 'reports/mail.txt', text: body + footer
+  withEnv(["MAIL_SUBJECT=${subject}"]) {
+    if (env.MAIL_MODE == 'gmail') {
+      withCredentials([usernamePassword(credentialsId: 'smtp-gmail',
+                                        usernameVariable: 'SMTP_USER', passwordVariable: 'SMTP_PASS')]) {
+        sh 'sh jenkins/notify.sh "$MAIL_SUBJECT" reports/mail.txt'
+      }
+    } else {
+      sh 'sh jenkins/notify.sh "$MAIL_SUBJECT" reports/mail.txt'
+    }
+  }
+  env.MAIL_SENT = 'true'
 }

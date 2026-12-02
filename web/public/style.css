@@ -1,0 +1,68 @@
+:root {
+  --bg: #f6f7f9; --card: #fff; --text: #1d2330; --muted: #6b7280;
+  --accent: #2563eb; --border: #e5e7eb; --danger: #dc2626; --soft: #eef2ff;
+  --low: #16a34a; --medium: #d97706; --high: #dc2626;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0f1218; --card: #181c25; --text: #e6e8ee; --muted: #9aa3b2; --border: #2a303c; --soft: #1e2640; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+[hidden] { display: none !important; }
+h1 { margin: 0; font-size: 1.6rem; }
+h2, h3 { margin: 0 0 8px; font-size: 1rem; }
+.muted { color: var(--muted); font-size: .9rem; }
+.error { color: var(--danger); min-height: 1.4em; margin: 4px 0; }
+a { color: var(--accent); }
+
+input, select, button { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); }
+button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
+button.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
+button.danger { background: var(--danger); }
+.link-danger { background: none; color: var(--danger); padding: 2px 6px; font-size: .85rem; }
+
+.topbar { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; background: var(--card); border-bottom: 1px solid var(--border); }
+.brand { font-weight: 700; font-size: 1.2rem; }
+.tag { font-weight: 400; font-size: .8rem; color: var(--muted); margin-left: 6px; }
+.session { display: flex; gap: 12px; align-items: center; }
+
+.auth { display: flex; justify-content: center; padding: 48px 16px; }
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 24px; width: 100%; max-width: 380px; }
+.card form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+.card label { display: flex; flex-direction: column; gap: 4px; font-size: .9rem; }
+
+.layout { display: grid; grid-template-columns: 240px 1fr; min-height: calc(100vh - 100px); }
+.sidebar { padding: 16px; border-right: 1px solid var(--border); }
+.projects { list-style: none; padding: 0; margin: 0 0 12px; }
+.project { width: 100%; display: flex; justify-content: space-between; background: transparent; color: var(--text); text-align: left; margin-bottom: 4px; }
+.project.active, .project:hover { background: var(--soft); }
+.count { color: var(--muted); font-size: .85rem; }
+.stack { display: flex; flex-direction: column; gap: 6px; }
+
+.content { padding: 20px; min-width: 0; }
+.project-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.row input:first-child { flex: 1 1 200px; }
+
+.board { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+.column { background: var(--soft); border-radius: 10px; padding: 10px; min-height: 120px; }
+.column ul, .members ul { list-style: none; padding: 0; margin: 0; }
+.task { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
+.task.done .task-title { text-decoration: line-through; color: var(--muted); }
+.task-title { font-weight: 600; word-break: break-word; }
+.task-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; font-size: .8rem; }
+.task-actions { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.task-actions select { padding: 4px 6px; font-size: .85rem; }
+.p { padding: 1px 8px; border-radius: 99px; color: #fff; }
+.p.low { background: var(--low); } .p.medium { background: var(--medium); } .p.high { background: var(--high); }
+.due { color: var(--muted); } .due.overdue { color: var(--danger); font-weight: 600; }
+
+.members { margin-top: 24px; }
+.member { display: flex; gap: 8px; align-items: center; padding: 4px 0; }
+footer { text-align: center; padding: 16px; }
+
+@media (max-width: 760px) {
+  .layout { grid-template-columns: 1fr; }
+  .sidebar { border-right: none; border-bottom: 1px solid var(--border); }
+  .board { grid-template-columns: 1fr; }
+}

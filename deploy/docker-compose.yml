@@ -1,0 +1,69 @@
+# Déploiement d'un environnement TaskFlow (staging ou production) : 3 conteneurs.
+#
+#   navigateur ──► web (nginx, port publié) ──► api (Node.js) ──► db (PostgreSQL)
+#                  └──── réseau "front" ────┘   └──── réseau "back" ───┘
+#
+# La base n'est joignable que par l'API ; seul "web" publie un port sur la machine.
+# Utilisé par jenkins/deploy.sh, qui fournit les variables ci-dessous :
+#   ENV_NAME, WEB_PORT, API_IMAGE, WEB_IMAGE, DB_PASSWORD, JWT_SECRET, GIT_COMMIT
+# Aucun montage de fichier : ce compose fonctionne aussi lancé depuis le conteneur Jenkins.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: taskflow
+      POSTGRES_USER: taskflow
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD manquant}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskflow -d taskflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [back]
+    labels:
+      env: ${ENV_NAME}
+
+  api:
+    image: ${API_IMAGE:?API_IMAGE manquant}
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgres://taskflow:${DB_PASSWORD}@db:5432/taskflow
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET manquant}
+      APP_ENV: ${ENV_NAME}
+      LOG_LEVEL: info
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [front, back, devops]
+    labels:
+      logging: "promtail"
+      prometheus.scrape: "true"
+      env: ${ENV_NAME}
+
+  web:
+    image: ${WEB_IMAGE:?WEB_IMAGE manquant}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:?WEB_PORT manquant}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [front]
+    labels:
+      logging: "promtail"
+      env: ${ENV_NAME}
+
+networks:
+  front: {}
+  back:
+    internal: true # pas d'accès à Internet pour la base
+  devops:
+    name: devops
+    external: true # réseau partagé avec Prometheus / Promtail
+
+volumes:
+  db-data: {}

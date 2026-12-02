@@ -1,7 +1,7 @@
-# Jenkins (+ SonarQube en option) sur la VM.
+# Jenkins + Mailpit (boîte mail de test) sur la VM, SonarQube local en option.
 #   docker network create devops            # une seule fois
 #   DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build
-#   docker compose --profile sonar up -d    # pour ajouter SonarQube
+#   docker compose --profile sonar up -d    # SonarQube local (demande ~3 Go de RAM en plus)
 services:
   jenkins:
     build: .
@@ -15,6 +15,16 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     group_add:
       - "${DOCKER_GID:-999}" # accès au socket Docker de la VM
+    restart: unless-stopped
+    networks: [devops]
+
+  # Fausse boîte mail : reçoit les notifications du pipeline, consultable sur http://localhost:8025
+  mailpit:
+    image: axllent/mailpit:v1.21.8
+    container_name: mailpit
+    ports:
+      - "8025:8025" # interface web
+      - "1025:1025" # serveur SMTP
     restart: unless-stopped
     networks: [devops]
 

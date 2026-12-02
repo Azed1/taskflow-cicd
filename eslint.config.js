@@ -4,7 +4,7 @@ const js = require('@eslint/js');
 const globals = require('globals');
 
 module.exports = [
-  { ignores: ['coverage/**', 'reports/**', 'node_modules/**'] },
+  { ignores: ['coverage/**', 'reports/**', 'node_modules/**', '.scannerwork/**'] },
   js.configs.recommended,
   {
     files: ['**/*.js'],
@@ -21,11 +21,11 @@ module.exports = [
     },
   },
   {
-    files: ['tests/**/*.js'],
+    files: ['api/tests/**/*.js'],
     languageOptions: { globals: { ...globals.jest } },
   },
   {
-    files: ['public/**/*.js'],
+    files: ['web/public/**/*.js'],
     languageOptions: { sourceType: 'script', globals: { ...globals.browser } },
   },
 ];

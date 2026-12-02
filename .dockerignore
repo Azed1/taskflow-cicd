@@ -1,17 +1,18 @@
+# Seuls package*.json, api/src, api/migrations, web/nginx.conf et web/public entrent dans les images
 node_modules
 coverage
 reports
 .git
 .github
-k8s
+api/tests
+deploy
 monitoring
-tests
+jenkins
 *.md
-Dockerfile
-docker-compose.yml
+**/Dockerfile
+docker-compose*.yml
 .env*
 .npm
-jenkins
-alternatives
 Jenkinsfile
 sonar-project.properties
+.scannerwork
