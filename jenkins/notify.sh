@@ -53,13 +53,14 @@ trap 'rm -f "$MESSAGE"' EXIT
   cat "$BODY_FILE"
 } > "$MESSAGE"
 
-set -- -sS --url "$URL" --mail-from "$FROM" --mail-rcpt "$TO" --upload-file -
+set -- -sS --connect-timeout 10 --max-time 60 --url "$URL" --mail-from "$FROM" --mail-rcpt "$TO" --upload-file -
 if [ "$MODE" = gmail ]; then
   # Identifiants passés par variables d'environnement : jamais visibles dans la ligne de commande
   set -- "$@" --ssl-reqd --variable '%SMTP_USER' --variable '%SMTP_PASS' --expand-user '{{SMTP_USER}}:{{SMTP_PASS}}'
 fi
 
-if docker run --rm -i --network "$NETWORK" -e SMTP_USER -e SMTP_PASS curlimages/curl:8.11.1 "$@" < "$MESSAGE"; then
+# timeout : un e-mail ne doit jamais bloquer le pipeline (téléchargement lent, serveur muet…)
+if timeout 120 docker run --rm -i --network "$NETWORK" -e SMTP_USER -e SMTP_PASS curlimages/curl:8.11.1 "$@" < "$MESSAGE"; then
   echo "[notification] e-mail envoyé à $TO : $SUBJECT"
 else
   echo "[notification] AVERTISSEMENT : l'e-mail n'a pas pu être envoyé ($MODE)" >&2
