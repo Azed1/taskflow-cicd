@@ -21,6 +21,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    networks: [app]
 
   api:
     build:
@@ -37,6 +38,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks: [app, default]
     labels:
       logging: "promtail"
       prometheus.scrape: "true"
@@ -53,6 +55,7 @@ services:
     depends_on:
       api:
         condition: service_healthy
+    networks: [app]
     labels:
       logging: "promtail"
       env: "local"
@@ -102,6 +105,9 @@ networks:
   default:
     name: devops
     external: true
+  # Réseau privé de l'instance locale : sa base "db" et son nginx ne sont pas visibles
+  # des conteneurs de staging et de production
+  app: {}
 
 volumes:
   local-db: {}

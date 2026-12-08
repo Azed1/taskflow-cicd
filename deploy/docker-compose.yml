@@ -23,7 +23,11 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    networks: [back]
+    networks:
+      back:
+        # Nom unique : l'API ne peut pas confondre cette base avec une autre base nommée "db"
+        # présente sur le réseau partagé "devops" (ex. l'instance locale)
+        aliases: [taskflow-db]
     labels:
       env: ${ENV_NAME}
 
@@ -31,7 +35,7 @@ services:
     image: ${API_IMAGE:?API_IMAGE manquant}
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgres://taskflow:${DB_PASSWORD}@db:5432/taskflow
+      DATABASE_URL: postgres://taskflow:${DB_PASSWORD}@taskflow-db:5432/taskflow
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET manquant}
       APP_ENV: ${ENV_NAME}
       LOG_LEVEL: info
