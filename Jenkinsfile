@@ -21,8 +21,8 @@ pipeline {
   parameters {
     booleanParam(name: 'RUN_SONAR', defaultValue: true, description: 'Analyse SonarQube : qualité + sécurité (alerte e-mail si risque HIGH)')
     string(name: 'SONAR_HOST_URL', defaultValue: 'https://sonarcloud.io', description: 'Adresse de SonarQube (Cloud : https://sonarcloud.io, serveur local : http://localhost:9000)')
-    string(name: 'SONAR_ORGANIZATION', defaultValue: '', description: 'Organisation SonarQube Cloud (laisser vide pour un serveur SonarQube)')
-    string(name: 'SONAR_PROJECT_KEY', defaultValue: 'taskflow', description: 'Clé du projet dans SonarQube')
+    string(name: 'SONAR_ORGANIZATION', defaultValue: 'azed1', description: 'Organisation SonarQube Cloud (laisser vide pour un serveur SonarQube)')
+    string(name: 'SONAR_PROJECT_KEY', defaultValue: 'Azed1_taskflow-cicd', description: 'Clé du projet dans SonarQube')
     choice(name: 'MAIL_MODE', choices: ['mailpit', 'gmail', 'aucun'], description: 'Notifications : mailpit = boîte de test (http://localhost:8025), gmail = vrais e-mails')
     string(name: 'MAIL_TO', defaultValue: '', description: 'Destinataire des notifications (vide = adresse par défaut du mode choisi)')
     booleanParam(name: 'PUSH_IMAGE', defaultValue: false, description: 'Publier les images sur Docker Hub (identifiants "dockerhub" requis)')
@@ -36,8 +36,8 @@ pipeline {
     PROD_PORT = '8082'
     // Valeurs par défaut si un paramètre n'existe pas encore (premier build après une modification)
     SONAR_HOST_URL = "${params.SONAR_HOST_URL ?: 'https://sonarcloud.io'}"
-    SONAR_ORGANIZATION = "${params.SONAR_ORGANIZATION ?: ''}"
-    SONAR_PROJECT_KEY = "${params.SONAR_PROJECT_KEY ?: 'taskflow'}"
+    SONAR_ORGANIZATION = "${params.SONAR_ORGANIZATION ?: 'azed1'}"
+    SONAR_PROJECT_KEY = "${params.SONAR_PROJECT_KEY ?: 'Azed1_taskflow-cicd'}"
     MAIL_MODE = "${params.MAIL_MODE ?: 'mailpit'}"
     MAIL_TO = "${params.MAIL_TO ?: ''}"
   }
