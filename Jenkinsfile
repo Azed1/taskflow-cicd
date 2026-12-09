@@ -90,9 +90,9 @@ pipeline {
             // Analyse + attente du verdict de la quality gate (pas de webhook nécessaire)
             // L'image officielle du scanner n'existe qu'en x86 : on construit la nôtre (ARM + x86) une seule fois
             def scan = sh(returnStatus: true, script: '''
-              docker image inspect taskflow-sonar-scanner:7.2-java21 >/dev/null 2>&1 \
-                || docker build --network host -t taskflow-sonar-scanner:7.2-java21 -f jenkins/sonar-scanner.Dockerfile jenkins
-              sh jenkins/run-in-docker.sh taskflow-sonar-scanner:7.2-java21 \
+              docker image inspect taskflow-sonar-scanner:7.2-java21-node22 >/dev/null 2>&1 \
+                || docker build --network host -t taskflow-sonar-scanner:7.2-java21-node22 -f jenkins/sonar-scanner.Dockerfile jenkins
+              sh jenkins/run-in-docker.sh taskflow-sonar-scanner:7.2-java21-node22 \
                 "sonar-scanner -Dsonar.projectKey=$SONAR_PROJECT_KEY ${SONAR_ORGANIZATION:+-Dsonar.organization=$SONAR_ORGANIZATION} -Dsonar.qualitygate.wait=true -Dsonar.qualitygate.timeout=300" \
                 --entrypoint= --user 0:0 --network host -e SONAR_TOKEN -e SONAR_HOST_URL
             ''')
