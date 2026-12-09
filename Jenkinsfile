@@ -144,14 +144,25 @@ pipeline {
           def rc = sh(returnStatus: true, script: '''
             : > reports/trivy.txt
             result=0
+            # --network host : utilise le DNS de la VM (celui des conteneurs ne résout pas ghcr.io)
+            TRIVY="docker run --rm --network host -v /var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache/ aquasec/trivy:0.57.1"
+
+            # 1) Mise à jour de la base de failles, 5 minutes au plus (miroir Google d'abord, plus fiable)
+            echo "Trivy : mise à jour de la base de failles (5 min max)..."
+            echo "### Base de failles" >> reports/trivy.txt
+            if ! timeout 300 docker run --rm --name "trivy-db-$BUILD_NUMBER" --network host \
+                   -v trivy-cache:/root/.cache/ aquasec/trivy:0.57.1 image --download-db-only --no-progress \
+                   --db-repository mirror.gcr.io/aquasec/trivy-db:2,ghcr.io/aquasecurity/trivy-db:2 \
+                   >> reports/trivy.txt 2>&1; then
+              docker rm -f "trivy-db-$BUILD_NUMBER" >/dev/null 2>&1 || true
+              echo "Base non mise à jour : utilisation de celle déjà en cache" | tee -a reports/trivy.txt
+            fi
+
+            # 2) Analyse des deux images avec cette base
             for img in $API_REPO:$TAG $WEB_REPO:$TAG; do
+              echo "Trivy : analyse de $img..."
               echo "### $img" >> reports/trivy.txt
-              # --network host : utilise le DNS de la VM (celui des conteneurs ne résout pas ghcr.io)
-              docker run --rm --network host \
-                -v /var/run/docker.sock:/var/run/docker.sock \
-                -v trivy-cache:/root/.cache/ \
-                aquasec/trivy:0.57.1 image \
-                  --db-repository ghcr.io/aquasecurity/trivy-db:2,mirror.gcr.io/aquasec/trivy-db:2 \
+              $TRIVY image --skip-db-update \
                   --exit-code 3 --severity HIGH,CRITICAL --ignore-unfixed --no-progress \
                   "$img" >> reports/trivy.txt 2>&1 || {
                     code=$?
