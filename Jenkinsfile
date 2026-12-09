@@ -111,7 +111,7 @@ pipeline {
               error('Contrôle de sécurité SonarQube impossible (jeton, adresse ou organisation incorrects ?)')
             }
             if (scan != 0) {
-              error('Quality gate SonarQube non respectée (voir le tableau de bord SonarQube)')
+              error('Analyse SonarQube échouée : quality gate non respectée, ou scanner en erreur (voir le journal de la 1re commande de cette étape)')
             }
           }
         }

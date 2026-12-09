@@ -16,6 +16,16 @@ NAME="ci-$(echo "${BUILD_TAG:-local}" | tr -c 'a-zA-Z0-9_.-' '-')-$$"
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
+# Télécharge l'image si besoin, avec 3 essais (le DNS de la VM est parfois capricieux)
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  for i in 1 2 3; do
+    docker pull "$IMAGE" && break
+    [ "$i" = 3 ] && { echo "Impossible de télécharger $IMAGE (réseau ou DNS ?)" >&2; exit 1; }
+    echo "Téléchargement de $IMAGE échoué, nouvel essai dans 10 s..." >&2
+    sleep 10
+  done
+fi
+
 docker create --name "$NAME" -w /src "$@" "$IMAGE" sh -c "$CMD" >/dev/null
 docker cp ./. "$NAME":/src
 
