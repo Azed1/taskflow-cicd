@@ -42,7 +42,7 @@
       <h2>Mes projets</h2>
       <ul id="projects" class="projects"></ul>
       <form id="project-form" class="stack">
-        <input id="project-name" placeholder="Nouveau projet…" maxlength="100" required>
+        <input id="project-name" aria-label="Nom du nouveau projet" placeholder="Nouveau projet…" maxlength="100" required>
         <button type="submit">Créer</button>
       </form>
     </aside>
@@ -53,14 +53,14 @@
       <section id="project" hidden>
         <div class="project-head">
           <div>
-            <h1 id="project-title"></h1>
+            <h1 id="project-title">Projet</h1>
             <p id="project-stats" class="muted"></p>
           </div>
           <button id="delete-project" type="button" class="danger" hidden>Supprimer le projet</button>
         </div>
 
         <form id="task-form" class="row">
-          <input id="task-title" placeholder="Nouvelle tâche…" maxlength="200" required>
+          <input id="task-title" aria-label="Titre de la nouvelle tâche" placeholder="Nouvelle tâche…" maxlength="200" required>
           <select id="task-priority" aria-label="Priorité">
             <option value="low">Basse</option>
             <option value="medium" selected>Moyenne</option>
@@ -82,7 +82,7 @@
           <h3>Membres</h3>
           <ul id="members"></ul>
           <form id="member-form" class="row" hidden>
-            <input id="member-email" type="email" placeholder="E-mail d'un compte existant" required>
+            <input id="member-email" type="email" aria-label="E-mail du membre à ajouter" placeholder="E-mail d'un compte existant" required>
             <button type="submit">Ajouter</button>
           </form>
         </section>

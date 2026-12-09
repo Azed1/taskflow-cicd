@@ -23,7 +23,7 @@ function createMetrics(pool) {
   });
 
   // Indicateurs métier lus dans la base au moment de la collecte par Prometheus
-  new client.Gauge({
+  const tasksGauge = new client.Gauge({
     name: 'taskflow_tasks',
     help: 'Nombre de tâches par statut',
     labelNames: ['status'],
@@ -38,7 +38,7 @@ function createMetrics(pool) {
     },
   });
 
-  new client.Gauge({
+  const usersGauge = new client.Gauge({
     name: 'taskflow_users',
     help: "Nombre de comptes utilisateurs",
     registers: [register],
@@ -59,7 +59,7 @@ function createMetrics(pool) {
     next();
   }
 
-  return { register, middleware };
+  return { register, middleware, gauges: { tasks: tasksGauge, users: usersGauge } };
 }
 
 module.exports = { createMetrics };

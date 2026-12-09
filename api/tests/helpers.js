@@ -32,8 +32,12 @@ async function registerUser(app, overrides = {}) {
 
 const bearer = (token) => ({ Authorization: `Bearer ${token}` });
 
-async function createProject(app, token, body = { name: 'Projet test' }) {
-  const res = await request(app).post('/api/projects').set(bearer(token)).send(body).expect(201);
+async function createProject(app, token, body) {
+  const res = await request(app)
+    .post('/api/projects')
+    .set(bearer(token))
+    .send(body ?? { name: 'Projet test' })
+    .expect(201);
   return res.body;
 }
 

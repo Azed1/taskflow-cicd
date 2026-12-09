@@ -6,7 +6,8 @@
 FROM node:20-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev --no-audit --no-fund
+# --ignore-scripts : aucun script d'installation de dépendance n'est exécuté
+RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 
 # ---------- Étape 2 : image finale minimale ----------
 FROM node:20-alpine AS runtime

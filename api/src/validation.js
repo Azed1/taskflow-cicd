@@ -2,7 +2,6 @@
 
 const STATUSES = ['todo', 'in_progress', 'done'];
 const PRIORITIES = ['low', 'medium', 'high'];
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const isObject = (b) => b !== null && typeof b === 'object' && !Array.isArray(b);
@@ -20,8 +19,18 @@ function checkString(errors, body, field, { required, max, min = 1, label = fiel
   }
 }
 
+// Vérification d'adresse e-mail sans expression régulière (pas de risque de lenteur catastrophique)
+function isEmail(value) {
+  if (typeof value !== 'string' || value.length > 254 || /\s/.test(value)) return false;
+  const parts = value.split('@');
+  if (parts.length !== 2 || parts[0] === '') return false;
+  const domain = parts[1];
+  const dot = domain.lastIndexOf('.');
+  return dot > 0 && dot < domain.length - 1;
+}
+
 function checkEmail(errors, body) {
-  if (typeof body.email !== 'string' || !EMAIL_RE.test(body.email) || body.email.length > 254) {
+  if (!isEmail(body.email)) {
     errors.push('Adresse e-mail invalide');
   }
 }

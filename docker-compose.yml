@@ -1,65 +1,9 @@
-# Supervision (Prometheus, Grafana) + journalisation centralisée (Loki, Promtail)
-# + une instance locale de l'application (3 conteneurs : web, api, db) sur http://localhost:3000.
+# Supervision (Prometheus, Grafana) + journalisation centralisée (Loki, Promtail).
 #   docker network create devops      # une seule fois
-#   docker compose up -d --build
+#   docker compose up -d
 # Prometheus et Promtail découvrent aussi les conteneurs de staging et de production
 # déployés par Jenkins (labels prometheus.scrape / logging).
 services:
-  db:
-    image: postgres:16-alpine
-    restart: unless-stopped
-    environment:
-      POSTGRES_DB: taskflow
-      POSTGRES_USER: taskflow
-      # Instance locale de démonstration uniquement : staging et production utilisent
-      # des secrets générés par jenkins/deploy.sh
-      POSTGRES_PASSWORD: local-dev
-    volumes:
-      - local-db:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U taskflow -d taskflow"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-    networks: [app]
-
-  api:
-    build:
-      context: .
-      dockerfile: api/Dockerfile
-      args:
-        GIT_COMMIT: ${GIT_COMMIT:-local}
-    image: taskflow-api:dev
-    restart: unless-stopped
-    environment:
-      DATABASE_URL: postgres://taskflow:local-dev@db:5432/taskflow
-      JWT_SECRET: instance-locale-de-demonstration
-      APP_ENV: local
-    depends_on:
-      db:
-        condition: service_healthy
-    networks: [app, default]
-    labels:
-      logging: "promtail"
-      prometheus.scrape: "true"
-      env: "local"
-
-  web:
-    build:
-      context: .
-      dockerfile: web/Dockerfile
-    image: taskflow-web:dev
-    restart: unless-stopped
-    ports:
-      - "3000:8080"
-    depends_on:
-      api:
-        condition: service_healthy
-    networks: [app]
-    labels:
-      logging: "promtail"
-      env: "local"
-
   prometheus:
     image: prom/prometheus:v2.55.1
     restart: unless-stopped
@@ -105,9 +49,3 @@ networks:
   default:
     name: devops
     external: true
-  # Réseau privé de l'instance locale : sa base "db" et son nginx ne sont pas visibles
-  # des conteneurs de staging et de production
-  app: {}
-
-volumes:
-  local-db: {}

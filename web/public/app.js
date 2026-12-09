@@ -38,7 +38,18 @@ function saveToken(token) {
   }
 }
 
+// Identifiant d'URL : uniquement un entier positif (empêche de détourner l'adresse de l'API)
+function num(value) {
+  const n = Number.parseInt(value, 10);
+  if (!Number.isSafeInteger(n) || n < 1) throw new Error('Identifiant invalide');
+  return n;
+}
+
+// Seules les routes de l'API de TaskFlow (même origine) peuvent être appelées
+const ROUTE_RE = /^\/(?:version|api\/(?:auth\/(?:login|register|me)|projects(?:\/\d{1,12}(?:\/(?:tasks|stats|members(?:\/\d{1,12})?))?)?|tasks\/\d{1,12}))$/;
+
 async function api(path, { method = 'GET', body } = {}) {
+  if (!ROUTE_RE.test(path)) throw new Error('Route non autorisée');
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
@@ -147,7 +158,7 @@ async function createProject(event) {
 }
 
 async function openProject(id) {
-  const project = await api(`/api/projects/${id}`);
+  const project = await api(`/api/projects/${num(id)}`);
   state.project = project;
   $('empty').hidden = true;
   $('project').hidden = false;
@@ -164,13 +175,13 @@ async function openProject(id) {
 
 async function deleteProject() {
   if (!confirm(`Supprimer le projet « ${state.project.name} » et toutes ses tâches ?`)) return;
-  await api(`/api/projects/${state.project.id}`, { method: 'DELETE' });
+  await api(`/api/projects/${num(state.project.id)}`, { method: 'DELETE' });
   state.project = null;
   await loadProjects();
 }
 
 async function loadStats() {
-  const s = await api(`/api/projects/${state.project.id}/stats`);
+  const s = await api(`/api/projects/${num(state.project.id)}/stats`);
   const parts = [`${s.total} tâche(s)`, `${s.done} terminée(s)`];
   if (s.overdue) parts.push(`${s.overdue} en retard`);
   $('project-stats').textContent = parts.join(' · ');
@@ -201,7 +212,7 @@ function renderMembers() {
 async function addMember(event) {
   event.preventDefault();
   try {
-    await api(`/api/projects/${state.project.id}/members`, { method: 'POST', body: { email: $('member-email').value } });
+    await api(`/api/projects/${num(state.project.id)}/members`, { method: 'POST', body: { email: $('member-email').value } });
     $('member-form').reset();
     showError('error', null);
     await openProject(state.project.id);
@@ -212,7 +223,7 @@ async function addMember(event) {
 
 async function removeMember(member) {
   if (!confirm(`Retirer ${member.name} du projet ?`)) return;
-  await api(`/api/projects/${state.project.id}/members/${member.id}`, { method: 'DELETE' });
+  await api(`/api/projects/${num(state.project.id)}/members/${num(member.id)}`, { method: 'DELETE' });
   await openProject(state.project.id);
 }
 
@@ -247,7 +258,7 @@ function taskItem(task) {
 }
 
 async function loadTasks() {
-  const tasks = await api(`/api/projects/${state.project.id}/tasks`);
+  const tasks = await api(`/api/projects/${num(state.project.id)}/tasks`);
   for (const status of Object.keys(STATUS_LABELS)) {
     $(`col-${status}`).replaceChildren(...tasks.filter((t) => t.status === status).map(taskItem));
   }
@@ -264,7 +275,7 @@ async function createTask(event) {
   if ($('task-due').value) body.dueDate = $('task-due').value;
   if ($('task-assignee').value) body.assigneeId = Number($('task-assignee').value);
   try {
-    await api(`/api/projects/${state.project.id}/tasks`, { method: 'POST', body });
+    await api(`/api/projects/${num(state.project.id)}/tasks`, { method: 'POST', body });
     $('task-form').reset();
     showError('error', null);
     await refreshProject();
@@ -275,7 +286,7 @@ async function createTask(event) {
 
 async function updateTask(task, changes) {
   try {
-    await api(`/api/tasks/${task.id}`, { method: 'PATCH', body: changes });
+    await api(`/api/tasks/${num(task.id)}`, { method: 'PATCH', body: changes });
     await refreshProject();
   } catch (err) {
     showError('error', err);
@@ -284,7 +295,7 @@ async function updateTask(task, changes) {
 
 async function deleteTask(task) {
   try {
-    await api(`/api/tasks/${task.id}`, { method: 'DELETE' });
+    await api(`/api/tasks/${num(task.id)}`, { method: 'DELETE' });
     await refreshProject();
   } catch (err) {
     showError('error', err);
@@ -312,7 +323,7 @@ async function start() {
   $('task-form').addEventListener('submit', createTask);
   $('member-form').addEventListener('submit', addMember);
   $('delete-project').addEventListener('click', deleteProject);
-  loadVersion();
+  void loadVersion();
 
   state.token = readToken();
   if (state.token) {
@@ -327,4 +338,4 @@ async function start() {
   logout();
 }
 
-start();
+start().catch(() => logout());

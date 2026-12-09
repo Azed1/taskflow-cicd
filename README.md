@@ -81,14 +81,13 @@ npm test
 ```bash
 docker network create devops                     # une seule fois
 cd jenkins && DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build   # Jenkins + Mailpit
-cd .. && docker compose up -d --build --remove-orphans                                       # supervision + instance locale
+cd .. && docker compose up -d --remove-orphans                                               # supervision
 ```
 
 | Service | URL |
 |---|---|
 | Jenkins | http://localhost:8080 |
 | Staging / production | http://localhost:8081 / http://localhost:8082 |
-| Instance locale | http://localhost:3000 |
 | Boîte mail de test (Mailpit) | http://localhost:8025 |
 | Prometheus / Grafana (admin / admin) | http://localhost:9090 / http://localhost:3001 |
 
@@ -138,6 +137,6 @@ Paramètres du build :
 ├── web/                         # interface (public/) + nginx.conf + Dockerfile
 ├── deploy/docker-compose.yml    # un environnement = 3 conteneurs
 ├── jenkins/                     # image Jenkins, Mailpit, scripts (tests, déploiement, e-mails, sécurité)
-├── docker-compose.yml           # supervision + instance locale
+├── docker-compose.yml           # supervision (Prometheus, Grafana, Loki, Promtail)
 └── monitoring/                  # Prometheus, alertes, Promtail, Grafana
 ```
